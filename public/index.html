@@ -244,15 +244,45 @@
     const searchInput = document.getElementById('searchInput');
     const resultsList = document.getElementById('resultsList');
 
-    function formatTimestamp(ts) {
-      if (!ts) return 'Necunoscută';
+    function normalizeTs(ts) {
+      if (!ts) return null;
       const num = Number(ts);
-      if (!num || Number.isNaN(num)) return 'Necunoscută';
-      const d = new Date(num > 1e12 ? num : num * 1000);
+      if (!num || Number.isNaN(num)) return null;
+      return num > 1e12 ? Math.floor(num / 1000) : num;
+    }
+
+    function formatTimestamp(ts) {
+      const sec = normalizeTs(ts);
+      if (!sec) return 'Necunoscută';
+      const d = new Date(sec * 1000);
       const dd = String(d.getDate()).padStart(2, '0');
       const mm = String(d.getMonth() + 1).padStart(2, '0');
       const yyyy = d.getFullYear();
       return `${dd}.${mm}.${yyyy}`;
+    }
+
+    function parseRoDateToTs(dateStr) {
+      if (!dateStr || dateStr === 'Necunoscută') return Number.MAX_SAFE_INTEGER;
+      const parts = String(dateStr).split('.');
+      if (parts.length !== 3) return Number.MAX_SAFE_INTEGER;
+      const [dd, mm, yyyy] = parts.map(Number);
+      if (!dd || !mm || !yyyy) return Number.MAX_SAFE_INTEGER;
+      return Math.floor(new Date(yyyy, mm - 1, dd).getTime() / 1000);
+    }
+
+    function getFollowInfo(val) {
+      if (val && typeof val === 'object') {
+        const dateStr = val.date || 'Necunoscută';
+        return {
+          dateStr,
+          sortTs: val.ts ? Number(val.ts) : parseRoDateToTs(dateStr),
+        };
+      }
+      const dateStr = String(val || 'Necunoscută');
+      return {
+        dateStr,
+        sortTs: parseRoDateToTs(dateStr),
+      };
     }
 
     function formatIsoDate(iso) {
@@ -290,10 +320,10 @@
       return {
         username: username || null,
         dateStr: formatTimestamp(timestamp),
+        rawTs: normalizeTs(timestamp),
       };
     }
 
-    // Parser universal recursiv: suportă string_list_data, string_map_data, title și orice imbricare JSON
     function parseInstagramUsers(node, onUser, parentTitle = '') {
       if (!node) return;
 
@@ -310,11 +340,11 @@
 
       if (Array.isArray(node.string_list_data)) {
         if (node.string_list_data.length === 0 && currentTitle) {
-          onUser(currentTitle, formatTimestamp(node.timestamp));
+          onUser(currentTitle, formatTimestamp(node.timestamp), normalizeTs(node.timestamp));
         } else {
           for (const s of node.string_list_data) {
-            const { username, dateStr } = extractInfo(s, currentTitle);
-            if (username) onUser(username, dateStr);
+            const { username, dateStr, rawTs } = extractInfo(s, currentTitle);
+            if (username) onUser(username, dateStr, rawTs);
           }
         }
         return;
@@ -331,14 +361,14 @@
           }
         }
         if (foundName) {
-          onUser(foundName, formatTimestamp(foundTs));
+          onUser(foundName, formatTimestamp(foundTs), normalizeTs(foundTs));
         }
         return;
       }
 
       if (node.value || node.href) {
-        const { username, dateStr } = extractInfo(node, currentTitle);
-        if (username) onUser(username, dateStr);
+        const { username, dateStr, rawTs } = extractInfo(node, currentTitle);
+        if (username) onUser(username, dateStr, rawTs);
         return;
       }
 
@@ -372,7 +402,9 @@
               foundAny = true;
             } else if (/(^|\/)following\.json$/i.test(path)) {
               const text = await zipEntry.async('string');
-              parseInstagramUsers(JSON.parse(text), (u, d) => { followingMap[u] = d; });
+              parseInstagramUsers(JSON.parse(text), (u, d, ts) => {
+                followingMap[u] = { date: d, ts };
+              });
               foundAny = true;
             } else if (/(^|\/)pending_follow_requests\.json$/i.test(path)) {
               const text = await zipEntry.async('string');
@@ -387,7 +419,9 @@
             parseInstagramUsers(JSON.parse(text), (u) => followersSet.add(u));
             foundAny = true;
           } else if (/^following\.json$/i.test(file.name)) {
-            parseInstagramUsers(JSON.parse(text), (u, d) => { followingMap[u] = d; });
+            parseInstagramUsers(JSON.parse(text), (u, d, ts) => {
+              followingMap[u] = { date: d, ts };
+            });
             foundAny = true;
           } else if (/^pending_follow_requests\.json$/i.test(file.name)) {
             parseInstagramUsers(JSON.parse(text), (u, d) => { pendingMap[u] = d; });
@@ -465,9 +499,17 @@
         .filter((u) => !newFollowersSet.has(u))
         .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 
+      // Ordonare cronologică: de la cele mai vechi follow-uri la cele mai noi
       const notFollowingBack = Object.entries(nou.following || {})
         .filter(([u]) => !newFollowersSet.has(u))
-        .sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
+        .map(([u, rawVal]) => {
+          const { dateStr, sortTs } = getFollowInfo(rawVal);
+          return { user: u, date: dateStr, sortTs };
+        })
+        .sort((a, b) => {
+          if (a.sortTs !== b.sortTs) return a.sortTs - b.sortTs;
+          return a.user.toLowerCase().localeCompare(b.user.toLowerCase());
+        });
 
       const pendingList = Object.entries(nou.pending || {})
         .sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
@@ -491,8 +533,8 @@
           .map((u) => ({ user: u, sub: 'A dat unfollow' }));
       } else if (activeTab === 'notFollowingBack') {
         items = notFollowingBack
-          .filter(([u]) => u.toLowerCase().includes(query))
-          .map(([u, date]) => ({ user: u, sub: `Follow din: ${date}` }));
+          .filter((entry) => entry.user.toLowerCase().includes(query))
+          .map((entry) => ({ user: entry.user, sub: `Follow din: ${entry.date}` }));
       } else if (activeTab === 'pending') {
         items = pendingList
           .filter(([u]) => u.toLowerCase().includes(query))
