@@ -4,10 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Instagram Tracker</title>
-  <script>
-    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-  </script>
-  <script defer src="/_vercel/insights/script.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -161,11 +157,11 @@
 </head>
 <body>
   <div class="container">
-    <!-- ECRAN PIN -->
-    <div id="loginView" class="card hidden">
+    <!-- ECRAN PIN (AFIȘAT MEREU LA DESCHIDERE) -->
+    <div id="loginView" class="card">
       <h1>🔒 Instagram Tracker</h1>
       <p class="subtitle">Introdu PIN-ul configurat în Vercel</p>
-      <input type="password" id="pinInput" placeholder="PIN acces..." />
+      <input type="password" id="pinInput" placeholder="PIN acces..." autocomplete="off" />
       <button class="btn" id="loginBtn">Intră în aplicație</button>
       <div id="loginStatus" class="status error"></div>
     </div>
@@ -230,7 +226,9 @@
   </div>
 
   <script>
-    const PIN_STORAGE_KEY = 'igtrackerpin';
+    // Ștergem orice PIN salvat anterior în browser și păstrăm PIN-ul doar în RAM-ul paginii curente
+    localStorage.removeItem('igtrackerpin');
+    let currentPin = '';
     let appState = null;
     let activeTab = 'unfollowers';
 
@@ -246,10 +244,6 @@
     const reportsSection = document.getElementById('reportsSection');
     const searchInput = document.getElementById('searchInput');
     const resultsList = document.getElementById('resultsList');
-
-    function getSavedPin() {
-      return localStorage.getItem(PIN_STORAGE_KEY) || '';
-    }
 
     function formatTimestamp(ts) {
       if (!ts) return 'Necunoscută';
@@ -388,10 +382,11 @@
 
     async function fetchState() {
       const res = await fetch('/api/state', {
-        headers: { 'x-app-pin': getSavedPin() },
+        headers: { 'x-app-pin': currentPin },
       });
 
       if (res.status === 401) {
+        currentPin = '';
         loginView.classList.remove('hidden');
         appView.classList.add('hidden');
         return false;
@@ -402,6 +397,7 @@
         throw new Error(data.error || 'Eroare la încărcarea datelor.');
       }
 
+      pinInput.value = '';
       loginView.classList.add('hidden');
       appView.classList.remove('hidden');
       appState = data;
@@ -495,12 +491,21 @@
     // Evenimente
     loginBtn.addEventListener('click', async () => {
       loginStatus.textContent = '';
-      localStorage.setItem(PIN_STORAGE_KEY, pinInput.value.trim());
+      const enteredPin = pinInput.value.trim();
+      if (!enteredPin) {
+        loginStatus.textContent = 'Introdu PIN-ul.';
+        return;
+      }
+      loginBtn.disabled = true;
+      currentPin = enteredPin;
       try {
         const ok = await fetchState();
         if (!ok) loginStatus.textContent = 'PIN incorect. Încearcă din nou.';
       } catch (err) {
+        currentPin = '';
         loginStatus.textContent = err.message;
+      } finally {
+        loginBtn.disabled = false;
       }
     });
 
@@ -509,10 +514,12 @@
     });
 
     document.getElementById('logoutBtn').addEventListener('click', () => {
-      localStorage.removeItem(PIN_STORAGE_KEY);
+      currentPin = '';
+      appState = null;
       pinInput.value = '';
       appView.classList.add('hidden');
       loginView.classList.remove('hidden');
+      pinInput.focus();
     });
 
     uploadTriggerBtn.addEventListener('click', () => fileInput.click());
@@ -534,7 +541,7 @@
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-app-pin': getSavedPin(),
+            'x-app-pin': currentPin,
           },
           body: JSON.stringify(parsed),
         });
@@ -561,7 +568,7 @@
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-app-pin': getSavedPin(),
+            'x-app-pin': currentPin,
           },
           body: JSON.stringify({ action: 'reset' }),
         });
@@ -583,12 +590,7 @@
     });
 
     searchInput.addEventListener('input', renderApp);
-
-    // Inițializare la deschidere
-    fetchState().catch((err) => {
-      loginView.classList.remove('hidden');
-      loginStatus.textContent = err.message;
-    });
+    pinInput.focus();
   </script>
 </body>
 </html>
