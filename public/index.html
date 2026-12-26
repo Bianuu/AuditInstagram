@@ -246,7 +246,9 @@
 
     function formatTimestamp(ts) {
       if (!ts) return 'Necunoscută';
-      const d = new Date(ts * 1000);
+      const num = Number(ts);
+      if (!num || Number.isNaN(num)) return 'Necunoscută';
+      const d = new Date(num > 1e12 ? num : num * 1000);
       const dd = String(d.getDate()).padStart(2, '0');
       const mm = String(d.getMonth() + 1).padStart(2, '0');
       const yyyy = d.getFullYear();
@@ -265,78 +267,84 @@
       });
     }
 
-    function extractAllEntries(jsonData) {
-      if (Array.isArray(jsonData)) return jsonData;
-      if (jsonData && typeof jsonData === 'object') {
-        const entries = [];
-        for (const val of Object.values(jsonData)) {
-          if (Array.isArray(val)) entries.push(...val);
-        }
-        return entries;
-      }
-      return [];
+    function usernameFromHref(href) {
+      if (!href) return null;
+      const cleanUrl = String(href).split('?')[0].replace(/\/+$/, '');
+      const last = cleanUrl.split('/').pop().trim();
+      if (!last || last === '_u' || last.includes('instagram.com')) return null;
+      return last;
     }
 
     function extractInfo(entry, fallbackTitle = '') {
       let username = null;
-      const timestamp = entry.timestamp || null;
+      const timestamp = entry?.timestamp || null;
 
-      if (entry.value) {
+      if (entry?.value) {
         username = String(entry.value).trim();
       } else if (fallbackTitle) {
         username = String(fallbackTitle).trim();
-      } else if (entry.href) {
-        const cleanUrl = String(entry.href).split('?')[0].replace(/\/+$/, '');
-        username = cleanUrl.split('/').pop().trim();
+      } else if (entry?.href) {
+        username = usernameFromHref(entry.href);
       }
 
       return {
-        username,
+        username: username || null,
         dateStr: formatTimestamp(timestamp),
       };
     }
 
-    function parseFollowersJson(jsonData, followersSet) {
-      const list = extractAllEntries(jsonData);
-      for (const entry of list) {
-        const items = Array.isArray(entry.string_list_data) ? entry.string_list_data : [];
-        if (items.length === 0) {
-          const { username } = extractInfo(entry, entry.title);
-          if (username) followersSet.add(username);
-        }
-        for (const s of items) {
-          const { username } = extractInfo(s, entry.title);
-          if (username) followersSet.add(username);
-        }
-      }
-    }
+    // Parser universal recursiv: suportă string_list_data, string_map_data, title și orice imbricare JSON
+    function parseInstagramUsers(node, onUser, parentTitle = '') {
+      if (!node) return;
 
-    function parseFollowingJson(jsonData, followingMap) {
-      const list = extractAllEntries(jsonData);
-      for (const entry of list) {
-        const items = Array.isArray(entry.string_list_data) ? entry.string_list_data : [];
-        if (items.length === 0) {
-          const { username, dateStr } = extractInfo(entry, entry.title);
-          if (username) followingMap[username] = dateStr;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          parseInstagramUsers(item, onUser, parentTitle);
         }
-        for (const s of items) {
-          const { username, dateStr } = extractInfo(s, entry.title);
-          if (username) followingMap[username] = dateStr;
-        }
+        return;
       }
-    }
 
-    function parsePendingJson(jsonData, pendingMap) {
-      const list = extractAllEntries(jsonData);
-      for (const entry of list) {
-        const items = Array.isArray(entry.string_list_data) ? entry.string_list_data : [];
-        if (items.length === 0) {
-          const { username, dateStr } = extractInfo(entry, entry.title);
-          if (username) pendingMap[username] = dateStr;
+      if (typeof node !== 'object') return;
+
+      const currentTitle = node.title ? String(node.title).trim() : parentTitle;
+
+      if (Array.isArray(node.string_list_data)) {
+        if (node.string_list_data.length === 0 && currentTitle) {
+          onUser(currentTitle, formatTimestamp(node.timestamp));
+        } else {
+          for (const s of node.string_list_data) {
+            const { username, dateStr } = extractInfo(s, currentTitle);
+            if (username) onUser(username, dateStr);
+          }
         }
-        for (const s of items) {
-          const { username, dateStr } = extractInfo(s, entry.title);
-          if (username) pendingMap[username] = dateStr;
+        return;
+      }
+
+      if (node.string_map_data && typeof node.string_map_data === 'object') {
+        let foundName = currentTitle || null;
+        let foundTs = node.timestamp || null;
+        for (const val of Object.values(node.string_map_data)) {
+          if (val && typeof val === 'object') {
+            if (!foundName && val.value) foundName = String(val.value).trim();
+            if (!foundName && val.href) foundName = usernameFromHref(val.href);
+            if (!foundTs && val.timestamp) foundTs = val.timestamp;
+          }
+        }
+        if (foundName) {
+          onUser(foundName, formatTimestamp(foundTs));
+        }
+        return;
+      }
+
+      if (node.value || node.href) {
+        const { username, dateStr } = extractInfo(node, currentTitle);
+        if (username) onUser(username, dateStr);
+        return;
+      }
+
+      for (const val of Object.values(node)) {
+        if (val && typeof val === 'object') {
+          parseInstagramUsers(val, onUser, currentTitle);
         }
       }
     }
@@ -346,6 +354,7 @@
       const followingMap = {};
       const pendingMap = {};
       let foundAny = false;
+      let foundPendingFile = false;
       let sourceName = files[0]?.name || 'export';
 
       for (const file of files) {
@@ -359,29 +368,31 @@
 
             if (/(^|\/)followers_\d+\.json$/i.test(path)) {
               const text = await zipEntry.async('string');
-              parseFollowersJson(JSON.parse(text), followersSet);
+              parseInstagramUsers(JSON.parse(text), (u) => followersSet.add(u));
               foundAny = true;
             } else if (/(^|\/)following\.json$/i.test(path)) {
               const text = await zipEntry.async('string');
-              parseFollowingJson(JSON.parse(text), followingMap);
+              parseInstagramUsers(JSON.parse(text), (u, d) => { followingMap[u] = d; });
               foundAny = true;
             } else if (/(^|\/)pending_follow_requests\.json$/i.test(path)) {
               const text = await zipEntry.async('string');
-              parsePendingJson(JSON.parse(text), pendingMap);
+              parseInstagramUsers(JSON.parse(text), (u, d) => { pendingMap[u] = d; });
               foundAny = true;
+              foundPendingFile = true;
             }
           }
         } else if (file.name.toLowerCase().endsWith('.json')) {
           const text = await file.text();
           if (/^followers_\d+\.json$/i.test(file.name)) {
-            parseFollowersJson(JSON.parse(text), followersSet);
+            parseInstagramUsers(JSON.parse(text), (u) => followersSet.add(u));
             foundAny = true;
           } else if (/^following\.json$/i.test(file.name)) {
-            parseFollowingJson(JSON.parse(text), followingMap);
+            parseInstagramUsers(JSON.parse(text), (u, d) => { followingMap[u] = d; });
             foundAny = true;
           } else if (/^pending_follow_requests\.json$/i.test(file.name)) {
-            parsePendingJson(JSON.parse(text), pendingMap);
+            parseInstagramUsers(JSON.parse(text), (u, d) => { pendingMap[u] = d; });
             foundAny = true;
+            foundPendingFile = true;
           }
         }
       }
@@ -392,6 +403,7 @@
 
       return {
         sourceName,
+        foundPendingFile,
         followers: Array.from(followersSet),
         following: followingMap,
         pending: pendingMap,
@@ -560,14 +572,21 @@
             'Content-Type': 'application/json',
             'x-app-pin': currentPin,
           },
-          body: JSON.stringify(parsed),
+          body: JSON.stringify({
+            sourceName: parsed.sourceName,
+            followers: parsed.followers,
+            following: parsed.following,
+            pending: parsed.pending,
+          }),
         });
 
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Eroare la salvare.');
 
         appState = data;
-        uploadStatus.textContent = '✅ Actualizat cu succes! Fostul export nou a devenit export vechi.';
+        uploadStatus.textContent = parsed.foundPendingFile
+          ? `✅ Actualizat cu succes! (${pendingCount} cereri pending găsite).`
+          : '✅ Actualizat! (Notă: pending_follow_requests.json nu a fost în fișierele selectate — încarcă .ZIP-ul complet).';
         renderApp();
       } catch (err) {
         uploadStatus.classList.add('error');
