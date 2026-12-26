@@ -226,7 +226,6 @@
   </div>
 
   <script>
-    // Ștergem orice PIN salvat anterior în browser și păstrăm PIN-ul doar în RAM-ul paginii curente
     localStorage.removeItem('igtrackerpin');
     let currentPin = '';
     let appState = null;
@@ -266,16 +265,29 @@
       });
     }
 
+    function extractAllEntries(jsonData) {
+      if (Array.isArray(jsonData)) return jsonData;
+      if (jsonData && typeof jsonData === 'object') {
+        const entries = [];
+        for (const val of Object.values(jsonData)) {
+          if (Array.isArray(val)) entries.push(...val);
+        }
+        return entries;
+      }
+      return [];
+    }
+
     function extractInfo(entry, fallbackTitle = '') {
       let username = null;
       const timestamp = entry.timestamp || null;
 
       if (entry.value) {
-        username = entry.value.trim();
+        username = String(entry.value).trim();
       } else if (fallbackTitle) {
-        username = fallbackTitle.trim();
+        username = String(fallbackTitle).trim();
       } else if (entry.href) {
-        username = entry.href.replace(/\/+$/, '').split('/').pop().trim();
+        const cleanUrl = String(entry.href).split('?')[0].replace(/\/+$/, '');
+        username = cleanUrl.split('/').pop().trim();
       }
 
       return {
@@ -285,10 +297,14 @@
     }
 
     function parseFollowersJson(jsonData, followersSet) {
-      if (!Array.isArray(jsonData)) return;
-      for (const entry of jsonData) {
-        const list = entry.string_list_data || [];
-        for (const s of list) {
+      const list = extractAllEntries(jsonData);
+      for (const entry of list) {
+        const items = Array.isArray(entry.string_list_data) ? entry.string_list_data : [];
+        if (items.length === 0) {
+          const { username } = extractInfo(entry, entry.title);
+          if (username) followersSet.add(username);
+        }
+        for (const s of items) {
           const { username } = extractInfo(s, entry.title);
           if (username) followersSet.add(username);
         }
@@ -296,9 +312,13 @@
     }
 
     function parseFollowingJson(jsonData, followingMap) {
-      const list = jsonData?.relationships_following || (Array.isArray(jsonData) ? jsonData : []);
+      const list = extractAllEntries(jsonData);
       for (const entry of list) {
-        const items = entry.string_list_data || [];
+        const items = Array.isArray(entry.string_list_data) ? entry.string_list_data : [];
+        if (items.length === 0) {
+          const { username, dateStr } = extractInfo(entry, entry.title);
+          if (username) followingMap[username] = dateStr;
+        }
         for (const s of items) {
           const { username, dateStr } = extractInfo(s, entry.title);
           if (username) followingMap[username] = dateStr;
@@ -307,14 +327,12 @@
     }
 
     function parsePendingJson(jsonData, pendingMap) {
-      const list =
-        jsonData?.relationships_follow_requests_sent ||
-        jsonData?.relationships_pending_follow_requests ||
-        (Array.isArray(jsonData) ? jsonData : []);
+      const list = extractAllEntries(jsonData);
       for (const entry of list) {
-        const items = entry.string_list_data || [];
-        if (items.length === 0 && entry.title) {
-          pendingMap[entry.title.trim()] = 'Necunoscută';
+        const items = Array.isArray(entry.string_list_data) ? entry.string_list_data : [];
+        if (items.length === 0) {
+          const { username, dateStr } = extractInfo(entry, entry.title);
+          if (username) pendingMap[username] = dateStr;
         }
         for (const s of items) {
           const { username, dateStr } = extractInfo(s, entry.title);
@@ -488,7 +506,6 @@
       }
     }
 
-    // Evenimente
     loginBtn.addEventListener('click', async () => {
       loginStatus.textContent = '';
       const enteredPin = pinInput.value.trim();
