@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Instagram Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #fafafa;
+      color: #262626;
+      margin: 0;
+      padding: 16px 12px 40px;
+    }
+    .container { max-width: 580px; margin: 0 auto; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #dbdbdb;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; text-align: center; }
+    .subtitle { font-size: 13px; color: #8e8e8e; text-align: center; margin: 0 0 14px; }
+    input[type="password"], input[type="text"] {
+      width: 100%;
+      padding: 11px 14px;
+      border: 1px solid #dbdbdb;
+      border-radius: 8px;
+      font-size: 15px;
+      outline: none;
+    }
+    input:focus { border-color: #0095f6; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 11px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #0095f6;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary {
+      background: #efefef;
+      color: #262626;
+      font-size: 13px;
+      padding: 8px 12px;
+      width: auto;
+      margin-top: 0;
+    }
+    .btn-danger {
+      background: #fee2e2;
+      color: #b91c1c;
+      font-size: 13px;
+      padding: 8px 12px;
+      width: auto;
+      margin-top: 0;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 12px;
+      margin-top: 12px;
+    }
+    .meta-box {
+      background: #fafafa;
+      border: 1px solid #efefef;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .meta-box strong { display: block; color: #262626; margin-bottom: 2px; }
+    .meta-box span { color: #737373; display: block; word-break: break-word; }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 440px) {
+      .tabs { grid-template-columns: repeat(2, 1fr); }
+    }
+    .tab {
+      background: #ffffff;
+      border: 1px solid #dbdbdb;
+      border-radius: 8px;
+      padding: 10px 6px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #737373;
+    }
+    .tab.active {
+      border-color: #0095f6;
+      color: #0095f6;
+      background: #f0f8ff;
+    }
+    .tab .badge {
+      display: block;
+      font-size: 17px;
+      color: #262626;
+      margin-top: 2px;
+    }
+    .tab.active .badge { color: #0095f6; }
+    ul { list-style: none; padding: 0; margin: 12px 0 0; }
+    li {
+      background: #ffffff;
+      border: 1px solid #dbdbdb;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    li a {
+      text-decoration: none;
+      color: #0095f6;
+      font-weight: 600;
+      font-size: 15px;
+      word-break: break-all;
+    }
+    .date { font-size: 12px; color: #8e8e8e; white-space: nowrap; }
+    .status {
+      font-size: 13px;
+      text-align: center;
+      margin-top: 10px;
+      color: #555;
+    }
+    .error { color: #dc2626; font-weight: 500; }
+    .hidden { display: none !important; }
+    .empty {
+      text-align: center;
+      padding: 28px 12px;
+      color: #8e8e8e;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- ECRAN PIN -->
+    <div id="loginView" class="card hidden">
+      <h1>🔒 Instagram Tracker</h1>
+      <p class="subtitle">Introdu PIN-ul configurat în Vercel</p>
+      <input type="password" id="pinInput" placeholder="PIN acces..." />
+      <button class="btn" id="loginBtn">Intră în aplicație</button>
+      <div id="loginStatus" class="status error"></div>
+    </div>
+
+    <!-- ECRAN PRINCIPAL -->
+    <div id="appView" class="hidden">
+      <div class="topbar">
+        <strong style="font-size: 17px;">📊 Instagram Tracker</strong>
+        <div style="display: flex; gap: 6px;">
+          <button class="btn btn-danger" id="resetBtn" title="Șterge datele salvate">Reset</button>
+          <button class="btn btn-secondary" id="logoutBtn">Ieșire</button>
+        </div>
+      </div>
+
+      <!-- UPLOAD ARHIVA -->
+      <div class="card">
+        <input type="file" id="fileInput" accept=".zip,.json" multiple class="hidden" />
+        <button class="btn" id="uploadTriggerBtn" style="margin-top: 0;">
+          📦 Încarcă arhiva .ZIP (sau .JSON)
+        </button>
+        <div id="uploadStatus" class="status"></div>
+
+        <div id="metaSection" class="meta-grid hidden">
+          <div class="meta-box">
+            <strong>📁 Export Vechi</strong>
+            <span id="metaOldDate">-</span>
+            <span id="metaOldStats">-</span>
+          </div>
+          <div class="meta-box">
+            <strong>🆕 Export Nou</strong>
+            <span id="metaNewDate">-</span>
+            <span id="metaNewStats">-</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RAPOARTE -->
+      <div id="reportsSection" class="hidden">
+        <div class="tabs">
+          <div class="tab active" data-tab="unfollowers">
+            ❌ Unfollowers
+            <span class="badge" id="countUnfollowers">0</span>
+          </div>
+          <div class="tab" data-tab="notFollowingBack">
+            🚫 Nu dau back
+            <span class="badge" id="countNotBack">0</span>
+          </div>
+          <div class="tab" data-tab="pending">
+            ⏳ Pending
+            <span class="badge" id="countPending">0</span>
+          </div>
+          <div class="tab" data-tab="newFollowers">
+            ✨ Noi
+            <span class="badge" id="countNew">0</span>
+          </div>
+        </div>
+
+        <input type="text" id="searchInput" placeholder="Caută @username..." />
+        <ul id="resultsList"></ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PIN_STORAGE_KEY = 'igtrackerpin';
+    let appState = null;
+    let activeTab = 'unfollowers';
+
+    const loginView = document.getElementById('loginView');
+    const appView = document.getElementById('appView');
+    const pinInput = document.getElementById('pinInput');
+    const loginBtn = document.getElementById('loginBtn');
+    const loginStatus = document.getElementById('loginStatus');
+    const fileInput = document.getElementById('fileInput');
+    const uploadTriggerBtn = document.getElementById('uploadTriggerBtn');
+    const uploadStatus = document.getElementById('uploadStatus');
+    const metaSection = document.getElementById('metaSection');
+    const reportsSection = document.getElementById('reportsSection');
+    const searchInput = document.getElementById('searchInput');
+    const resultsList = document.getElementById('resultsList');
+
+    function getSavedPin() {
+      return localStorage.getItem(PIN_STORAGE_KEY) || '';
+    }
+
+    function formatTimestamp(ts) {
+      if (!ts) return 'Necunoscută';
+      const d = new Date(ts * 1000);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${dd}.${mm}.${yyyy}`;
+    }
+
+    function formatIsoDate(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      return d.toLocaleString('ro-RO', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+
+    function extractInfo(entry, fallbackTitle = '') {
+      let username = null;
+      const timestamp = entry.timestamp || null;
+
+      if (entry.value) {
+        username = entry.value.trim();
+      } else if (fallbackTitle) {
+        username = fallbackTitle.trim();
+      } else if (entry.href) {
+        username = entry.href.replace(/\/+$/, '').split('/').pop().trim();
+      }
+
+      return {
+        username,
+        dateStr: formatTimestamp(timestamp),
+      };
+    }
+
+    function parseFollowersJson(jsonData, followersSet) {
+      if (!Array.isArray(jsonData)) return;
+      for (const entry of jsonData) {
+        const list = entry.string_list_data || [];
+        for (const s of list) {
+          const { username } = extractInfo(s, entry.title);
+          if (username) followersSet.add(username);
+        }
+      }
+    }
+
+    function parseFollowingJson(jsonData, followingMap) {
+      const list = jsonData?.relationships_following || (Array.isArray(jsonData) ? jsonData : []);
+      for (const entry of list) {
+        const items = entry.string_list_data || [];
+        for (const s of items) {
+          const { username, dateStr } = extractInfo(s, entry.title);
+          if (username) followingMap[username] = dateStr;
+        }
+      }
+    }
+
+    function parsePendingJson(jsonData, pendingMap) {
+      const list =
+        jsonData?.relationships_follow_requests_sent ||
+        jsonData?.relationships_pending_follow_requests ||
+        (Array.isArray(jsonData) ? jsonData : []);
+      for (const entry of list) {
+        const items = entry.string_list_data || [];
+        if (items.length === 0 && entry.title) {
+          pendingMap[entry.title.trim()] = 'Necunoscută';
+        }
+        for (const s of items) {
+          const { username, dateStr } = extractInfo(s, entry.title);
+          if (username) pendingMap[username] = dateStr;
+        }
+      }
+    }
+
+    async function processSelectedFiles(files) {
+      const followersSet = new Set();
+      const followingMap = {};
+      const pendingMap = {};
+      let foundAny = false;
+      let sourceName = files[0]?.name || 'export';
+
+      for (const file of files) {
+        if (file.name.toLowerCase().endsWith('.zip')) {
+          const zip = await JSZip.loadAsync(file);
+          const entries = Object.keys(zip.files);
+
+          for (const path of entries) {
+            const zipEntry = zip.files[path];
+            if (zipEntry.dir || path.includes('__MACOSX')) continue;
+
+            if (/(^|\/)followers_\d+\.json$/i.test(path)) {
+              const text = await zipEntry.async('string');
+              parseFollowersJson(JSON.parse(text), followersSet);
+              foundAny = true;
+            } else if (/(^|\/)following\.json$/i.test(path)) {
+              const text = await zipEntry.async('string');
+              parseFollowingJson(JSON.parse(text), followingMap);
+              foundAny = true;
+            } else if (/(^|\/)pending_follow_requests\.json$/i.test(path)) {
+              const text = await zipEntry.async('string');
+              parsePendingJson(JSON.parse(text), pendingMap);
+              foundAny = true;
+            }
+          }
+        } else if (file.name.toLowerCase().endsWith('.json')) {
+          const text = await file.text();
+          if (/^followers_\d+\.json$/i.test(file.name)) {
+            parseFollowersJson(JSON.parse(text), followersSet);
+            foundAny = true;
+          } else if (/^following\.json$/i.test(file.name)) {
+            parseFollowingJson(JSON.parse(text), followingMap);
+            foundAny = true;
+          } else if (/^pending_follow_requests\.json$/i.test(file.name)) {
+            parsePendingJson(JSON.parse(text), pendingMap);
+            foundAny = true;
+          }
+        }
+      }
+
+      if (!foundAny) {
+        throw new Error('Nu am găsit fișierele followers_1.json, following.json sau pending_follow_requests.json.');
+      }
+
+      return {
+        sourceName,
+        followers: Array.from(followersSet),
+        following: followingMap,
+        pending: pendingMap,
+      };
+    }
+
+    async function fetchState() {
+      const res = await fetch('/api/state', {
+        headers: { 'x-app-pin': getSavedPin() },
+      });
+
+      if (res.status === 401) {
+        loginView.classList.remove('hidden');
+        appView.classList.add('hidden');
+        return false;
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Eroare la încărcarea datelor.');
+      }
+
+      loginView.classList.add('hidden');
+      appView.classList.remove('hidden');
+      appState = data;
+      renderApp();
+      return true;
+    }
+
+    function renderApp() {
+      if (!appState || !appState.initialized) {
+        metaSection.classList.add('hidden');
+        reportsSection.classList.add('hidden');
+        uploadStatus.textContent = 'Nu există date salvate încă. Încarcă prima arhivă .ZIP de la Instagram.';
+        return;
+      }
+
+      metaSection.classList.remove('hidden');
+      reportsSection.classList.remove('hidden');
+
+      const { vechi, nou } = appState;
+      const oldPendingCount = Object.keys(vechi.pending || {}).length;
+      const newPendingCount = Object.keys(nou.pending || {}).length;
+
+      document.getElementById('metaOldDate').textContent = formatIsoDate(vechi.uploadedAt);
+      document.getElementById('metaOldStats').textContent =
+        `${vechi.followers.length} followers • ${Object.keys(vechi.following || {}).length} following • ${oldPendingCount} pending`;
+
+      document.getElementById('metaNewDate').textContent = formatIsoDate(nou.uploadedAt);
+      document.getElementById('metaNewStats').textContent =
+        `${nou.followers.length} followers • ${Object.keys(nou.following || {}).length} following • ${newPendingCount} pending`;
+
+      const oldFollowersSet = new Set(vechi.followers || []);
+      const newFollowersSet = new Set(nou.followers || []);
+
+      const unfollowers = [...oldFollowersSet]
+        .filter((u) => !newFollowersSet.has(u))
+        .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+      const notFollowingBack = Object.entries(nou.following || {})
+        .filter(([u]) => !newFollowersSet.has(u))
+        .sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
+
+      const pendingList = Object.entries(nou.pending || {})
+        .sort((a, b) => a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
+
+      const newFollowers = [...newFollowersSet]
+        .filter((u) => !oldFollowersSet.has(u))
+        .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+      document.getElementById('countUnfollowers').textContent = unfollowers.length;
+      document.getElementById('countNotBack').textContent = notFollowingBack.length;
+      document.getElementById('countPending').textContent = pendingList.length;
+      document.getElementById('countNew').textContent = newFollowers.length;
+
+      const query = searchInput.value.trim().toLowerCase();
+      resultsList.innerHTML = '';
+
+      let items = [];
+      if (activeTab === 'unfollowers') {
+        items = unfollowers
+          .filter((u) => u.toLowerCase().includes(query))
+          .map((u) => ({ user: u, sub: 'A dat unfollow' }));
+      } else if (activeTab === 'notFollowingBack') {
+        items = notFollowingBack
+          .filter(([u]) => u.toLowerCase().includes(query))
+          .map(([u, date]) => ({ user: u, sub: `Follow din: ${date}` }));
+      } else if (activeTab === 'pending') {
+        items = pendingList
+          .filter(([u]) => u.toLowerCase().includes(query))
+          .map(([u, date]) => ({ user: u, sub: `Cerere din: ${date}` }));
+      } else {
+        items = newFollowers
+          .filter((u) => u.toLowerCase().includes(query))
+          .map((u) => ({ user: u, sub: 'Follower nou' }));
+      }
+
+      if (items.length === 0) {
+        resultsList.innerHTML = '<div class="empty">Niciun rezultat de afișat în această listă.</div>';
+        return;
+      }
+
+      for (const item of items) {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <a href="https://www.instagram.com/${encodeURIComponent(item.user)}/" target="_blank" rel="noopener noreferrer">@${item.user}</a>
+          <span class="date">${item.sub}</span>
+        `;
+        resultsList.appendChild(li);
+      }
+    }
+
+    // Evenimente
+    loginBtn.addEventListener('click', async () => {
+      loginStatus.textContent = '';
+      localStorage.setItem(PIN_STORAGE_KEY, pinInput.value.trim());
+      try {
+        const ok = await fetchState();
+        if (!ok) loginStatus.textContent = 'PIN incorect. Încearcă din nou.';
+      } catch (err) {
+        loginStatus.textContent = err.message;
+      }
+    });
+
+    pinInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loginBtn.click();
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.removeItem(PIN_STORAGE_KEY);
+      pinInput.value = '';
+      appView.classList.add('hidden');
+      loginView.classList.remove('hidden');
+    });
+
+    uploadTriggerBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      uploadTriggerBtn.disabled = true;
+      uploadStatus.classList.remove('error');
+      uploadStatus.textContent = '⏳ Se extrag datele din arhivă...';
+
+      try {
+        const parsed = await processSelectedFiles(files);
+        const pendingCount = Object.keys(parsed.pending).length;
+        uploadStatus.textContent = `⏳ Se salvează (${parsed.followers.length} followers, ${Object.keys(parsed.following).length} following, ${pendingCount} pending)...`;
+
+        const res = await fetch('/api/state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-app-pin': getSavedPin(),
+          },
+          body: JSON.stringify(parsed),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Eroare la salvare.');
+
+        appState = data;
+        uploadStatus.textContent = '✅ Actualizat cu succes! Fostul export nou a devenit export vechi.';
+        renderApp();
+      } catch (err) {
+        uploadStatus.classList.add('error');
+        uploadStatus.textContent = `❌ ${err.message}`;
+      } finally {
+        uploadTriggerBtn.disabled = false;
+        fileInput.value = '';
+      }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', async () => {
+      if (!confirm('Sigur vrei să ștergi ambele exporturi salvate din cloud?')) return;
+      try {
+        const res = await fetch('/api/state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-app-pin': getSavedPin(),
+          },
+          body: JSON.stringify({ action: 'reset' }),
+        });
+        appState = await res.json();
+        uploadStatus.textContent = '🗑️ Datele au fost resetate.';
+        renderApp();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        activeTab = tab.dataset.tab;
+        renderApp();
+      });
+    });
+
+    searchInput.addEventListener('input', renderApp);
+
+    // Inițializare la deschidere
+    fetchState().catch((err) => {
+      loginView.classList.remove('hidden');
+      loginStatus.textContent = err.message;
+    });
+  </script>
+</body>
+</html>
